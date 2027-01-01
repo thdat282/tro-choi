@@ -1,10 +1,11 @@
 /*
  * CHIM BAY 3D - kiểu Flappy Bird, chơi bằng remote TV Samsung, tay cầm, bàn phím hoặc chạm
  *  - Bấm nút nào cũng được (OK, mũi tên, nhấp chuột, nút A...): chim nhảy lên
+ *    Trình duyệt TV dùng mũi tên để dời con trỏ: mỗi lần con trỏ nhích cũng tính là một lần bấm
  *  - Back / Esc hoặc nút ⏸ giữa phía trên: tạm dừng. Phím M: bật/tắt nhạc
- * Luật: bay lọt qua khe giữa hai ống, mỗi ống 1 điểm. Chạm ống hoặc chạm đất là thua.
+ * Luật: bay lọt qua khe giữa hai ống, mỗi ống 1 điểm. Chạm ống hoặc rơi xuống sông là thua.
  *
- * Vẽ 3D bằng WebGL thuần (không dùng thư viện) ở canvas #gl; chữ và nút ở canvas #hud.
+ * Cảnh 3D nằm ở render.js (canvas #gl); file này lo luật chơi, điều khiển, âm thanh, chữ và nút (canvas #hud).
  * Viết theo ES5 để chạy được trên trình duyệt TV đời cũ.
  */
 (function () {
@@ -18,16 +19,16 @@
   };
 
   // ---------- Thông số bay (đơn vị: "mét" trong thế giới 3D) ----------
-  var GRAVITY = 25, JUMP = 8.3, MAX_FALL = 12;
+  var GRAVITY = 17, JUMP = 6.4, MAX_FALL = 7.5;   // rơi chậm, nhảy êm cho dễ lái bằng remote
   var BIRD_R = 0.38;                  // bán kính va chạm (nhỏ hơn hình vẽ một chút cho dễ chịu)
   var SKY_TOP = 10;                   // trần bay
   var PIPE_R = 0.95, LIP_R = 1.15, LIP_H = 0.7;
-  var PIPE_GAP_X = 7.6;               // khoảng cách giữa hai ống
+  var PIPE_GAP_X = 8.6;               // khoảng cách giữa hai ống
   var STEP = 1 / 120;
   var LEVELS = [
-    { name: 'Dễ', gap: 4.7, speed: 4.5 },
-    { name: 'Vừa', gap: 3.9, speed: 5.3 },
-    { name: 'Khó', gap: 3.3, speed: 6.3 }
+    { name: 'Dễ', gap: 5.3, speed: 3.9 },
+    { name: 'Vừa', gap: 4.4, speed: 4.8 },
+    { name: 'Khó', gap: 3.7, speed: 5.8 }
   ];
 
   var stage = document.getElementById('stage');
@@ -125,6 +126,13 @@
     sweep(300, 70, 0.3, 'sawtooth', 0.16);
   }
 
+  function splash() {
+    for (var i = 0; i < 26; i++) {
+      addPart((Math.random() - 0.5) * 0.5, 0.15, (Math.random() - 0.5) * 3, 3 + Math.random() * 4.5, 0.1 + Math.random() * 0.13, 0.8, [0.85, 0.97, 1]);
+    }
+    sweep(900, 180, 0.28, 'sine', 0.1);
+  }
+
   function hitRect(x0, x1, y0, y1) {
     var nx = Math.max(x0, Math.min(x1, dist)), ny = Math.max(y0, Math.min(y1, bird.y));
     var dx = dist - nx, dy = bird.y - ny;
@@ -151,10 +159,11 @@
         }
         if (Math.abs(p.x - dist) < 2 && hitPipe(p)) { die(); return; }
       }
-      if (bird.y < BIRD_R) { bird.y = BIRD_R; die(); }
+      if (bird.y < BIRD_R) { bird.y = BIRD_R; die(); splash(); bird.v = 0; }
     } else if (state === 'dying') {
       bird.v = Math.max(-16, bird.v - GRAVITY * dt);
-      bird.y = Math.max(BIRD_R, bird.y + bird.v * dt);
+      if (bird.y > BIRD_R && bird.y + bird.v * dt <= BIRD_R) splash();
+      bird.y = Math.max(BIRD_R * 0.6, bird.y + bird.v * dt);
     }
   }
   function ding() { beep(1320, 0.14, 'square', 0.06); }
@@ -388,8 +397,23 @@
       if (inRect(list[i], pointer.x, pointer.y)) { sel = i; list[i].act(); return; }
     }
   }
+  // Trình duyệt TV không gửi phím mũi tên cho trang mà dời con trỏ. Mỗi lần con trỏ bắt đầu nhích
+  // (hoặc đổi hướng) là một lần bấm nút. Chỉ bật trên TV, để chuột máy tính không làm chim nhảy lung tung.
+  var IS_TV = /tizen|smart-?tv|web0s|webos|netcast|hbbtv|viera|bravia|android tv/i.test(navigator.userAgent) ||
+    location.search.indexOf('tv=1') >= 0;
+  var lastMove = -1e9, lastDir = '';
+  function arrowFromPointer(x0, y0) {
+    var dx = pointer.x - x0, dy = pointer.y - y0, now = Date.now();
+    if (x0 < 0 || (Math.abs(dx) < 1 && Math.abs(dy) < 1)) return;
+    var dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'R' : 'L') : (dy > 0 ? 'D' : 'U');
+    var fresh = now - lastMove > 90 || dir !== lastDir;
+    lastMove = now; lastDir = dir;
+    if (fresh && flying() && !(state === 'ready' && stateTime < 0.4)) flap();
+  }
   document.addEventListener('mousemove', function (e) {
+    var x0 = pointer.x, y0 = pointer.y;
     locate(e);
+    if (IS_TV) arrowFromPointer(x0, y0);
     var list = buttons();
     for (var i = 0; i < list.length; i++) if (inRect(list[i], pointer.x, pointer.y)) sel = i;
   });
@@ -419,271 +443,38 @@
   glCanvas.addEventListener('webglcontextlost', function (e) { e.preventDefault(); });
   glCanvas.addEventListener('webglcontextrestored', function () { window.location.reload(); });
 
-  function program(vs, fs) {
-    var p = gl.createProgram();
-    [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]].forEach(function (s) {
-      var sh = gl.createShader(s[0]);
-      gl.shaderSource(sh, s[1]); gl.compileShader(sh);
-      gl.attachShader(p, sh);
-    });
-    gl.bindAttribLocation(p, 0, 'aPos');
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'shader');
-    return p;
-  }
-
-  // mỗi đỉnh: vị trí (3), pháp tuyến (3), màu (3)
-  function Builder() { this.v = []; }
-  Builder.prototype.tri = function (a, b, c, na, nb, nc, col) {
-    var P = [a, b, c], N = [na, nb, nc];
-    for (var i = 0; i < 3; i++) this.v.push(P[i][0], P[i][1], P[i][2], N[i][0], N[i][1], N[i][2], col[0], col[1], col[2]);
-  };
-  Builder.prototype.quad = function (a, b, c, d, n, col) {
-    this.tri(a, b, c, n, n, n, col); this.tri(a, c, d, n, n, n, col);
-  };
-  Builder.prototype.box = function (x, y, z, sx, sy, sz, col) {
-    var a = x - sx / 2, b = x + sx / 2, c = y - sy / 2, d = y + sy / 2, e = z - sz / 2, f = z + sz / 2;
-    this.quad([a, c, f], [b, c, f], [b, d, f], [a, d, f], [0, 0, 1], col);
-    this.quad([b, c, e], [a, c, e], [a, d, e], [b, d, e], [0, 0, -1], col);
-    this.quad([a, d, f], [b, d, f], [b, d, e], [a, d, e], [0, 1, 0], col);
-    this.quad([a, c, e], [b, c, e], [b, c, f], [a, c, f], [0, -1, 0], col);
-    this.quad([b, c, f], [b, c, e], [b, d, e], [b, d, f], [1, 0, 0], col);
-    this.quad([a, c, e], [a, c, f], [a, d, f], [a, d, e], [-1, 0, 0], col);
-    return this;
-  };
-  Builder.prototype.ball = function (x, y, z, rx, ry, rz, col, n) {
-    n = n || 12;
-    var m = Math.ceil(n * 0.6);
-    function pt(i, j) {
-      var t = Math.PI * i / m, p = 2 * Math.PI * j / n;
-      var u = [Math.sin(t) * Math.cos(p), Math.cos(t), Math.sin(t) * Math.sin(p)];
-      var q = [u[0] / rx, u[1] / ry, u[2] / rz], l = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]);
-      return { p: [x + u[0] * rx, y + u[1] * ry, z + u[2] * rz], n: [q[0] / l, q[1] / l, q[2] / l] };
-    }
-    for (var i = 0; i < m; i++) for (var j = 0; j < n; j++) {
-      var a = pt(i, j), b = pt(i + 1, j), c = pt(i + 1, j + 1), d = pt(i, j + 1);
-      if (i < m - 1) this.tri(a.p, b.p, c.p, a.n, b.n, c.n, col);
-      if (i > 0) this.tri(a.p, c.p, d.p, a.n, c.n, d.n, col);
-    }
-    return this;
-  };
-  // ống / nón thẳng đứng: bán kính đáy r0, bán kính đỉnh r1
-  Builder.prototype.tube = function (x, y0, y1, z, r0, r1, col, n, cap) {
-    for (var j = 0; j < n; j++) {
-      var a = 2 * Math.PI * j / n, b = 2 * Math.PI * (j + 1) / n;
-      var ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
-      var k = (r0 - r1) / (y1 - y0), l = Math.sqrt(1 + k * k);
-      var na = [ca / l, k / l, sa / l], nb = [cb / l, k / l, sb / l];
-      var p0 = [x + ca * r0, y0, z + sa * r0], p1 = [x + cb * r0, y0, z + sb * r0];
-      var p2 = [x + cb * r1, y1, z + sb * r1], p3 = [x + ca * r1, y1, z + sa * r1];
-      this.tri(p0, p1, p2, na, nb, nb, col);
-      if (r1 > 0) this.tri(p0, p2, p3, na, nb, na, col);
-      if (cap) {
-        this.tri([x, y1, z], p3, p2, [0, 1, 0], [0, 1, 0], [0, 1, 0], cap);
-        this.tri([x, y0, z], p0, p1, [0, -1, 0], [0, -1, 0], [0, -1, 0], cap);
+  var scene = null, mood = 0, camY = 5;
+  // đo thử lúc mở game: vẽ vài hình ở từng mức, lấy mức đẹp nhất mà máy vẽ kịp
+  function pickQuality() {
+    var px = new Uint8Array(4);
+    for (var q = 0; q < scene.levels; q++) {
+      scene.setQuality(q);
+      var t = 0;
+      for (var i = 0; i < 4; i++) {
+        if (i === 1) t = Date.now();              // hình đầu còn phải nạp dữ liệu nên không tính
+        draw3D(0);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        if (i && Date.now() - t > 80) break;
       }
+      if (Date.now() - t < 48) return;            // dưới 16 ms mỗi hình
     }
-    return this;
-  };
-  Builder.prototype.mesh = function () {
-    var b = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, b);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(this.v), gl.STATIC_DRAW);
-    return { buf: b, n: this.v.length / 9 };
-  };
-
-  // ma trận 4x4 (theo cột)
-  function mul(a, b) {
-    var o = new Float32Array(16);
-    for (var c = 0; c < 4; c++) for (var r = 0; r < 4; r++) {
-      o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
-    }
-    return o;
   }
-  function perspective(fov, asp, n, f) {
-    var t = 1 / Math.tan(fov / 2);
-    return new Float32Array([t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]);
-  }
-  function norm(v) { var l = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); return [v[0] / l, v[1] / l, v[2] / l]; }
-  function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
-  function lookAt(e, t) {
-    var z = norm([e[0] - t[0], e[1] - t[1], e[2] - t[2]]), x = norm(cross([0, 1, 0], z)), y = cross(z, x);
-    function d(a) { return -(a[0] * e[0] + a[1] * e[1] + a[2] * e[2]); }
-    return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, d(x), d(y), d(z), 1]);
-  }
-  function place(x, y, z, sx, sy, sz) {
-    return new Float32Array([sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, x, y, z, 1]);
-  }
-  function rotZ(a) { var c = Math.cos(a), s = Math.sin(a); return new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]); }
-  function rotX(a) { var c = Math.cos(a), s = Math.sin(a); return new Float32Array([1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]); }
-
-  var M = {}, U = {}, progMain, progSky, skyBuf, uTop, uBot, viewProj;
-  var SCENE_LEN = 120;                // cảnh nền lặp lại sau mỗi 120 mét
-
-  function buildMeshes() {
-    var GREEN = [0.36, 0.78, 0.25], LIGHT = [0.5, 0.9, 0.36], DARK = [0.1, 0.28, 0.1];
-    // ống dưới: miệng ống ở y = 0, thân kéo xuống. Ống trên: lật ngược lại
-    M.pipe = new Builder().tube(0, -14, -LIP_H, 0, PIPE_R, PIPE_R, GREEN, 20)
-      .tube(0, -LIP_H, 0, 0, LIP_R, LIP_R, LIGHT, 20, LIGHT)
-      .tube(0, 0, 0.01, 0, PIPE_R * 0.85, PIPE_R * 0.85, DARK, 20, DARK).mesh();
-
-    var Y = [1, 0.8, 0.12], WH = [1, 1, 1], BK = [0.08, 0.08, 0.12], OR = [1, 0.45, 0.1];
-    M.bird = new Builder().ball(0, 0, 0, 0.58, 0.5, 0.5, Y, 20)
-      .ball(0.06, -0.17, 0, 0.46, 0.34, 0.42, [1, 0.95, 0.75], 16)
-      .ball(0.34, 0.2, 0.3, 0.17, 0.19, 0.15, WH, 12).ball(0.34, 0.2, -0.3, 0.17, 0.19, 0.15, WH, 12)
-      .ball(0.44, 0.2, 0.4, 0.075, 0.1, 0.065, BK, 10).ball(0.44, 0.2, -0.4, 0.075, 0.1, 0.065, BK, 10)
-      .ball(0.62, 0.0, 0, 0.26, 0.09, 0.2, OR, 12).ball(0.57, -0.11, 0, 0.2, 0.07, 0.16, [0.88, 0.3, 0.08], 12)
-      .ball(-0.58, 0.12, 0, 0.26, 0.08, 0.2, [0.95, 0.62, 0.08], 10)
-      .ball(-0.02, 0.5, 0, 0.14, 0.14, 0.05, OR, 8).mesh();
-    M.wing = new Builder().ball(-0.08, 0, 0.3, 0.27, 0.07, 0.36, [1, 0.62, 0.08], 12).mesh();
-    M.cube = new Builder().box(0, 0, 0, 1, 1, 1, WH).mesh();
-    M.shadow = new Builder().tube(0, 0, 0.01, 0, 1, 1, WH, 18, WH).mesh();
-
-    // mặt đất: sọc cỏ vuông góc đường bay + lối đi cát dưới các ống
-    var g = new Builder(), s = new Builder(), i, x, z;
-    for (i = 0; i < SCENE_LEN / 2; i++) {
-      var c = i % 2 ? [0.48, 0.8, 0.3] : [0.42, 0.74, 0.27];
-      g.quad([i * 2, 0, 9], [i * 2 + 2, 0, 9], [i * 2 + 2, 0, -60], [i * 2, 0, -60], [0, 1, 0], c);
-      var d = i % 2 ? [0.93, 0.83, 0.56] : [0.89, 0.78, 0.5];
-      g.quad([i * 2, 0.02, 1.9], [i * 2 + 2, 0.02, 1.9], [i * 2 + 2, 0.02, -1.9], [i * 2, 0.02, -1.9], [0, 1, 0], d);
-    }
-    M.ground = g.mesh();
-
-    // cây, đồi, mây (vị trí cố định theo công thức để cảnh lặp lại khớp nhau)
-    function rnd(k) { var t = Math.sin(k * 127.1 + 11.7) * 43758.5453; return t - Math.floor(t); }
-    for (i = 0; i < 26; i++) {
-      x = (i + rnd(i) * 0.7) * SCENE_LEN / 26; z = -5 - rnd(i + 50) * 15;
-      var h = 1.6 + rnd(i + 90) * 1.4;
-      s.tube(x, 0, 0.9, z, 0.2, 0.16, [0.5, 0.33, 0.18], 6);
-      if (i % 3) {
-        s.tube(x, 0.7, 0.7 + h, z, 1.05, 0, [0.18, 0.55, 0.26], 8);
-        s.tube(x, 1.5, 1.3 + h * 1.15, z, 0.78, 0, [0.24, 0.64, 0.3], 8);
-      } else s.ball(x, 1.7, z, 1, 1.1, 1, [0.35, 0.68, 0.22], 8);
-    }
-    for (i = 0; i < 9; i++) {
-      x = (i + 0.5) * SCENE_LEN / 9;
-      s.ball(x, -1, -38 - rnd(i + 7) * 10, 9 + rnd(i) * 4, 5 + rnd(i + 20) * 6, 6, i % 2 ? [0.4, 0.7, 0.42] : [0.34, 0.63, 0.45], 14);
-    }
-    for (i = 0; i < 14; i++) {
-      x = (i + rnd(i + 31) * 0.6) * SCENE_LEN / 14; z = -13 - rnd(i + 61) * 24;
-      var y = 9 + rnd(i + 77) * 7, q = 0.9 + rnd(i + 15) * 0.8;
-      s.ball(x, y, z, 1.7 * q, 0.75 * q, 0.9 * q, WH, 9);
-      s.ball(x + 1.3 * q, y - 0.15, z, 1.1 * q, 0.55 * q, 0.7 * q, WH, 8);
-      s.ball(x - 1.3 * q, y - 0.15, z, 1.2 * q, 0.5 * q, 0.7 * q, WH, 8);
-    }
-    M.scene = s.mesh();
-  }
-
-  function initGL() {
-    progMain = program(
-      'attribute vec3 aPos;attribute vec3 aNor;attribute vec3 aCol;' +
-      'uniform mat4 uVP,uM;uniform vec3 uTint,uSun;varying vec3 vCol;varying float vFog;' +
-      'void main(){vec4 w=uM*vec4(aPos,1.0);vec3 n=normalize(mat3(uM[0].xyz,uM[1].xyz,uM[2].xyz)*aNor);' +
-      'float d=max(dot(n,normalize(vec3(-0.45,0.8,0.55))),0.0);' +
-      'vCol=aCol*uTint*(uSun*(0.5+0.55*d)+vec3(0.06,0.07,0.1)*(n.y*0.5+0.5));' +
-      'gl_Position=uVP*w;vFog=clamp((gl_Position.w-22.0)/60.0,0.0,0.75);}',
-      'precision mediump float;varying vec3 vCol;varying float vFog;uniform vec3 uFog;uniform float uAlpha;' +
-      'void main(){gl_FragColor=vec4(mix(vCol,uFog,vFog),uAlpha);}');
-    ['uVP', 'uM', 'uTint', 'uSun', 'uFog', 'uAlpha'].forEach(function (k) { U[k] = gl.getUniformLocation(progMain, k); });
-    U.aNor = gl.getAttribLocation(progMain, 'aNor');
-    U.aCol = gl.getAttribLocation(progMain, 'aCol');
-    progSky = program(
-      'attribute vec2 aPos;varying float vY;void main(){vY=aPos.y*0.5+0.5;gl_Position=vec4(aPos,0.0,1.0);}',
-      'precision mediump float;varying float vY;uniform vec3 uTop,uBot;' +
-      'void main(){gl_FragColor=vec4(mix(uBot,uTop,smoothstep(0.35,1.0,vY)),1.0);}');
-    uTop = gl.getUniformLocation(progSky, 'uTop');
-    uBot = gl.getUniformLocation(progSky, 'uBot');
-    skyBuf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    buildMeshes();
-  }
-
-  function drawMesh(m, model, tint, alpha) {
-    gl.bindBuffer(gl.ARRAY_BUFFER, m.buf);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
-    gl.vertexAttribPointer(U.aNor, 3, gl.FLOAT, false, 36, 12);
-    gl.vertexAttribPointer(U.aCol, 3, gl.FLOAT, false, 36, 24);
-    gl.uniformMatrix4fv(U.uM, false, model);
-    gl.uniform3fv(U.uTint, tint || [1, 1, 1]);
-    gl.uniform1f(U.uAlpha, alpha === undefined ? 1 : alpha);
-    gl.drawArrays(gl.TRIANGLES, 0, m.n);
-  }
-
-  // bầu trời đổi dần mỗi 10 điểm: sáng -> hoàng hôn -> đêm -> sáng
-  var SKIES = [
-    { top: [0.16, 0.6, 0.9], bot: [0.78, 0.94, 0.98], sun: [1, 1, 1] },
-    { top: [0.36, 0.3, 0.62], bot: [1, 0.72, 0.5], sun: [1, 0.86, 0.76] },
-    { top: [0.04, 0.07, 0.22], bot: [0.2, 0.3, 0.52], sun: [0.6, 0.68, 0.92] }
-  ];
-  var skyPos = 0;
-  function mix3(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
-
   function draw3D(dt) {
+    // trời đổi dần mỗi 10 điểm: ban ngày -> hoàng hôn -> đêm trăng -> ban ngày
     var target = state === 'menu' ? 0 : Math.floor(score / 10);
-    if (target < skyPos - 1) skyPos = target;       // ván mới: về ban ngày ngay
-    skyPos += (target - skyPos) * Math.min(1, dt * 1.2);
-    var i0 = Math.floor(skyPos), f = skyPos - i0;
-    var A = SKIES[((i0 % 3) + 3) % 3], B = SKIES[(((i0 + 1) % 3) + 3) % 3];
-    var fog = mix3(A.bot, B.bot, f);
-
-    gl.viewport(0, 0, glCanvas.width, glCanvas.height);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
-    gl.useProgram(progSky);
-    gl.disableVertexAttribArray(1); gl.disableVertexAttribArray(2);
-    gl.enableVertexAttribArray(0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.uniform3fv(uTop, mix3(A.top, B.top, f)); gl.uniform3fv(uBot, fog);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-    // máy quay chếch phía sau bên hông, nhìn về phía trước; đi theo chim một chút theo chiều cao
-    var shake = flash * 0.18, sy = (bird.y - 5) * 0.12;
-    var eye = [-5.2 + Math.sin(time * 90) * shake, 6.3 + sy + Math.cos(time * 77) * shake, 11.5];
-    viewProj = mul(perspective(0.88, W / H, 0.5, 130), lookAt(eye, [2.9, 4.7 + sy, 0]));
-
-    gl.enable(gl.DEPTH_TEST);
-    gl.useProgram(progMain);
-    gl.enableVertexAttribArray(U.aNor); gl.enableVertexAttribArray(U.aCol);
-    gl.uniformMatrix4fv(U.uVP, false, viewProj);
-    gl.uniform3fv(U.uFog, fog); gl.uniform3fv(U.uSun, mix3(A.sun, B.sun, f));
-
-    // cảnh vật: toạ độ tính theo chim (chim luôn ở x = 0)
-    var base = -(dist % SCENE_LEN), i;
-    for (i = -1; i <= 1; i++) {
-      var off = base + i * SCENE_LEN;
-      if (off > 110 || off + SCENE_LEN < -40) continue;
-      drawMesh(M.ground, place(off, 0, 0, 1, 1, 1));
-      drawMesh(M.scene, place(off, 0, 0, 1, 1, 1));
-    }
-    if (state !== 'menu') {
-      for (i = 0; i < pipes.length; i++) {
-        var p = pipes[i], x = p.x - dist;
-        drawMesh(M.pipe, place(x, p.y - p.gap / 2, 0, 1, 1, 1));
-        drawMesh(M.pipe, place(x, p.y + p.gap / 2, 0, 1, -1, 1));
-      }
-    }
-
-    var bx = state === 'menu' ? -3.4 : 0;           // ở menu chim đứng lệch trái cho khỏi bị nút che
-    var sq = bird.squash * 0.16;
-    var model = mul(place(bx, bird.y, 0, 1, 1, 1), mul(rotZ(bird.rot), place(0, 0, 0, 1 - sq, 1 + sq, 1 - sq)));
-    drawMesh(M.bird, model);
-    var idle = state === 'menu' || state === 'ready' ? Math.sin(time * 14) * 0.5 : 0;
-    var wa = idle + Math.sin(bird.wing * 9) * bird.wing * 1.1 - 0.1;
-    drawMesh(M.wing, mul(model, mul(place(0, 0.02, 0.4, 1, 1, 1), rotX(-wa))));
-    drawMesh(M.wing, mul(model, mul(place(0, 0.02, -0.4, 1, 1, -1), rotX(-wa))));
-    for (i = 0; i < parts.length; i++) {
-      var q = parts[i], s = q.size * q.life / q.max;
-      drawMesh(M.cube, mul(place(q.x - dist, q.y, q.z, s, s, s), rotZ(q.spin + time * 5)), q.col);
-    }
-
-    // bóng đổ xuống đất giúp canh độ cao
-    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.depthMask(false);
-    var r = 0.62 - bird.y * 0.025;
-    drawMesh(M.shadow, place(bx, 0.04, 0, r, 1, r), [0, 0, 0], 0.32);
-    gl.depthMask(true);
+    if (target < mood - 1) mood = target;           // ván mới: về ban ngày ngay
+    mood += (target - mood) * Math.min(1, dt * 1.2);
+    camY += (Math.max(1.6, bird.y * 0.85 + 0.75) - camY) * Math.min(1, dt * 7);
+    // cánh: lượn nhẹ khi thường, quạt mạnh một nhịp khi nhảy
+    var calm = Math.sin(time * 9) * 0.28 + 0.12;
+    var beat = bird.wing > 0 ? Math.cos((1 - bird.wing) * 6.283) * 0.95 : calm;
+    var k = Math.min(1, bird.wing * 4);
+    scene.draw({
+      time: time, dist: dist, bird: bird, pipes: state === 'menu' ? [] : pipes, parts: parts, mood: mood,
+      wing: calm + (beat - calm) * k, wingLag: k * Math.sin((1 - bird.wing) * 6.283) * 0.22,
+      birdZ: state === 'menu' ? -2.9 : 0, yaw: state === 'menu' ? 0.55 : 0,
+      camY: camY, shake: flash * 0.12
+    });
   }
 
   // ---------- Chữ và nút ----------
@@ -743,10 +534,10 @@
     if (state === 'menu') {
       text('CHIM BAY 3D', W / 2, 152, 92, '#ffd23f', 16);
       text('Kỷ lục (' + LEVELS[save.level].name + '): ' + best(), W / 2, 234, 36, '#ffffff', 8);
-      text('Bấm nút bất kỳ để nhảy lên, bay lọt qua các ống', W / 2, 620, 32, '#ffffff', 8);
+      text('Bấm ▲ ▼ ◀ ▶ hoặc OK để bay lên, lọt qua các ống', W / 2, 620, 32, '#ffffff', 8);
     } else if (state === 'ready') {
       text(String(score), W / 2, 140, 96, '#ffffff', 14);
-      text('BẤM NÚT ĐỂ NHẢY LÊN', W / 2, 590, 56, '#ffd23f', 12);
+      text('BẤM ▲ ▼ ◀ ▶ HOẶC OK ĐỂ BAY', W / 2, 590, 56, '#ffd23f', 12);
     } else if (state === 'play' || state === 'dying') {
       text(String(score), W / 2, 140, 96, '#ffffff', 14);
     } else if (state === 'pause') {
@@ -771,7 +562,9 @@
   reset();
   try {
     if (!gl) throw new Error('no webgl');
-    initGL();
+    scene = window.createScene(gl, glCanvas);
+    var mq = /q=(\d)/.exec(location.search);       // chạy thử: &q=0..4 cố định mức đồ hoạ
+    if (mq) scene.setQuality(+mq[1]); else pickQuality();
   } catch (err) {
     if (window.console) console.error(err);
     ctx.fillStyle = '#2a7fc0'; ctx.fillRect(0, 0, W, H);
@@ -791,11 +584,10 @@
     var raw = last ? (now - last) / 1000 : 0;
     last = now;
     var dt = Math.min(0.05, Math.max(0, raw));
-    // TV yếu: chạy dưới ~35 hình/giây kéo dài 1.5 giây thì giảm độ phân giải cảnh 3D
-    slow = raw > 0.028 && raw < 0.5 ? slow + raw : Math.max(0, slow - raw * 2);
-    if (slow > 1.5 && glCanvas.width > 640) {
-      glCanvas.width = glCanvas.width > 960 ? 960 : 640;
-      glCanvas.height = glCanvas.width * 9 / 16;
+    // TV yếu: chạy dưới ~35 hình/giây kéo dài 1.5 giây thì bớt phản chiếu, rồi giảm độ phân giải
+    slow = raw > 0.028 ? slow + Math.min(raw, 0.5) : Math.max(0, slow - raw * 2);
+    if (slow > 1.5 && !mq && scene.quality() < scene.levels - 1) {
+      scene.setQuality(scene.quality() + 1);
       slow = 0;
     }
     update(dt);
