@@ -12,11 +12,11 @@
     color: #fff; overflow: hidden; user-select: none;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
   }
-  h1 { margin: 0 0 1.5vh; font-size: 7vh; text-shadow: 0 0.5vh 0 rgba(0,0,0,0.3); }
-  .list { display: flex; flex-direction: column; gap: 2.5vh; width: 80vh; min-width: 320px; }
+  h1 { margin: 0 0 1.5vh; font-size: 6.5vh; text-shadow: 0 0.5vh 0 rgba(0,0,0,0.3); }
+  .list { display: flex; flex-direction: column; gap: 2vh; width: 80vh; min-width: 320px; }
   a.card {
     display: flex; align-items: center; gap: 3vh;
-    padding: 2vh 3vh; border-radius: 3vh; text-decoration: none; color: #fff;
+    padding: 1.4vh 3vh; border-radius: 3vh; text-decoration: none; color: #fff;
     background: #2f6fd6; border: 0.6vh solid rgba(255,255,255,0.45);
     box-shadow: 0 1vh 0 rgba(0,0,0,0.2);
     transition: transform 0.1s;
@@ -25,14 +25,14 @@
     background: #ffd23f; color: #1b2a55; border-color: #fff; transform: scale(1.05); outline: none;
   }
   .icon {
-    width: 13vh; height: 13vh; flex: none; border-radius: 2vh;
+    width: 11.5vh; height: 11.5vh; flex: none; border-radius: 2vh;
     background: rgba(255,255,255,0.9);
     display: flex; align-items: center; justify-content: center;
     font: 900 6vh "Arial Black", Arial, sans-serif;
   }
   .name { font-size: 4.6vh; font-weight: bold; }
   .desc { font-size: 2.6vh; margin-top: 0.5vh; opacity: 0.9; }
-  .hint { margin-top: 3vh; font-size: 2.8vh; text-shadow: 0 0.3vh 0 rgba(0,0,0,0.3); }
+  .hint { margin-top: 2.5vh; font-size: 2.8vh; text-shadow: 0 0.3vh 0 rgba(0,0,0,0.3); }
 </style>
 </head>
 <body>
@@ -49,6 +49,10 @@
     <a class="card" href="do-vui/">
       <div class="icon" style="color:#2fbf2a">?</div>
       <div><div class="name">Đố Vui Cả Nhà</div><div class="desc">Trả lời câu đố, chơi 1 đến 4 người</div></div>
+    </a>
+    <a class="card" href="chim-bay-3d/">
+      <div class="icon" style="color:#ffb300">3D</div>
+      <div><div class="name">Chim Bay 3D</div><div class="desc">Bấm nút là nhảy lên, bay lọt qua ống</div></div>
     </a>
   </div>
   <div class="hint">Dùng nút LÊN / XUỐNG dời con trỏ tới trò chơi, rồi bấm OK (tay cầm: mũi tên + nút A)</div>
