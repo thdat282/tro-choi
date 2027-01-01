@@ -103,7 +103,7 @@
     for (var i = 0; i < 3; i++) {
       addPart(-0.4, bird.y - 0.3, -1 - Math.random() * 2, -1 - Math.random() * 2, 0.16, 0.4, [1, 1, 1]);
     }
-    sweep(420, 760, 0.11, 'triangle', 0.14);
+    flapSound();
   }
   function addPart(x, y, vx, vy, size, life, col) {
     parts.push({
@@ -203,10 +203,11 @@
   }
 
   // ---------- Âm thanh ----------
-  var audio = null, bgm = null, bgmFailed = false, bgmUnlocked = false;
+  var VOLUME = 0.8;                   // âm lượng chung cho nhạc nền và hiệu ứng (1 = 100%)
+  var audio = null, noiseBuf = null, bgm = null, bgmFailed = false, bgmUnlocked = false;
   function bgmVolume() {
-    if (state === 'play' || state === 'ready') return 0.7;
-    return state === 'menu' ? 0.5 : 0.15;
+    if (state === 'play' || state === 'ready') return 0.7 * VOLUME;
+    return (state === 'menu' ? 0.5 : 0.15) * VOLUME;
   }
   function bgmPlay() {
     if (!bgm || bgmFailed || !bgm.paused) return;
@@ -225,9 +226,9 @@
   function ensureAudio() {
     if (!bgm && !bgmFailed && typeof Audio !== 'undefined') {
       try {
-        bgm = new Audio('../nhac_nen.mp3');
+        bgm = new Audio('nhac_nen.mp3');
         bgm.loop = true;
-        bgm.volume = 0.5;
+        bgm.volume = 0.5 * VOLUME;
         bgm.addEventListener('error', function () { bgmFailed = true; });
       } catch (e) { bgmFailed = true; }
     }
@@ -246,10 +247,42 @@
       o.type = type;
       o.frequency.setValueAtTime(f0, t);
       o.frequency.exponentialRampToValueAtTime(f1, t + dur);
-      g.gain.setValueAtTime(vol, t);
+      g.gain.setValueAtTime(vol * VOLUME, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + dur);
       o.connect(g); g.connect(audio.destination);
       o.start(t); o.stop(t + dur);
+    } catch (e) { /* bỏ qua */ }
+  }
+  // tiếng nhảy: "bloop" tròn tiếng + tiếng cánh vỗ gió, cao độ đổi nhẹ mỗi lần cho đỡ nhàm
+  function flapSound() {
+    if (!audio) return;
+    try {
+      var t = audio.currentTime, k = 0.94 + Math.random() * 0.12, i;
+      var o = audio.createOscillator(), g = audio.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(260 * k, t);
+      o.frequency.exponentialRampToValueAtTime(640 * k, t + 0.1);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.exponentialRampToValueAtTime(0.1 * VOLUME, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      o.connect(g); g.connect(audio.destination);
+      o.start(t); o.stop(t + 0.16);
+
+      if (!noiseBuf) {
+        noiseBuf = audio.createBuffer(1, Math.floor(audio.sampleRate * 0.2), audio.sampleRate);
+        var d = noiseBuf.getChannelData(0);
+        for (i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      }
+      var n = audio.createBufferSource(), f = audio.createBiquadFilter(), h = audio.createGain();
+      n.buffer = noiseBuf;
+      f.type = 'bandpass'; f.Q.value = 1.2;
+      f.frequency.setValueAtTime(1500, t);
+      f.frequency.exponentialRampToValueAtTime(450, t + 0.14);
+      h.gain.setValueAtTime(0.001, t);
+      h.gain.exponentialRampToValueAtTime(0.08 * VOLUME, t + 0.03);
+      h.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      n.connect(f); f.connect(h); h.connect(audio.destination);
+      n.start(t); n.stop(t + 0.17);
     } catch (e) { /* bỏ qua */ }
   }
   function beep(f, dur, type, vol, delay) { sweep(f, f, dur, type || 'sine', vol || 0.1, delay); }
