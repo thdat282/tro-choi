@@ -11,7 +11,8 @@
 (function () {
   'use strict';
 
-  var W = 1280, H = 720;
+  // khung vẽ chữ và nút: luôn cao ít nhất 720, rộng hẹp theo màn hình (TV 16:9 là 1280 x 720)
+  var W = 1280, H = 720, TOP = 0, tall = false;
   var LIST_PAGE = '../';
   var KEY = {
     ENTER: 13, SPACE: 32, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
@@ -36,16 +37,38 @@
   var hud = document.getElementById('hud');
   var ctx = hud.getContext('2d');
 
+  // Trình duyệt TV không gửi phím mũi tên cho trang mà dời con trỏ (xem arrowFromPointer)
+  var IS_TV = /tizen|smart-?tv|web0s|webos|netcast|hbbtv|viera|bravia|android tv/i.test(navigator.userAgent) ||
+    location.search.indexOf('tv=1') >= 0;
+  var IS_TOUCH = !IS_TV && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+  var safe = document.getElementById('safe');       // phần bị tai thỏ / thanh trạng thái che
+  var banner = null;                                // màn hình "đang tải" hoặc báo lỗi
+
+  // phủ kín màn hình mọi cỡ: TV, máy tính, điện thoại, iPad, cầm ngang hay dọc
   function fitScreen() {
     var vw = window.innerWidth || document.documentElement.clientWidth || W;
     var vh = window.innerHeight || document.documentElement.clientHeight || H;
-    var s = Math.min(vw / W, vh / H);
-    if (!(s > 0)) return;
-    stage.style.width = Math.floor(W * s) + 'px';
-    stage.style.height = Math.floor(H * s) + 'px';
+    if (!(vw > 0 && vh > 0)) return;
+    var a = Math.max(0.4, Math.min(2.6, vw / vh));
+    var sw = Math.min(vw, Math.round(vh * a)), sh = Math.min(vh, Math.round(vw / a));
+    tall = a < 1.25;                                // màn hình dọc: chim ở menu bay phía trên
+    H = tall ? Math.round(Math.max(960, 720 / a)) : 720;
+    W = Math.round(H * a);
+    TOP = safe ? safe.offsetHeight * H / sh : 0;
+    stage.style.width = sw + 'px';
+    stage.style.height = sh + 'px';
+    var k = IS_TV ? 1 : Math.max(1, Math.min(2, sw * (window.devicePixelRatio || 1) / W));   // chữ nét trên máy màn hình dày điểm ảnh
+    var pw = Math.round(W * k), ph = Math.round(H * k);
+    if (hud.width !== pw || hud.height !== ph) { hud.width = pw; hud.height = ph; }
+    ctx.setTransform(k, 0, 0, k, 0, 0);
+    if (scene) scene.setAspect(a);
+    placeIcons();
+    hudKey = '';
+    if (banner) banner();
   }
   fitScreen();
   window.addEventListener('resize', fitScreen);
+  window.addEventListener('orientationchange', function () { setTimeout(fitScreen, 300); });
   setTimeout(fitScreen, 500);
 
   // ---------- Dữ liệu lưu ----------
@@ -62,12 +85,25 @@
     try { localStorage.setItem('chimbay3d_save', JSON.stringify(save)); } catch (e) { /* bỏ qua */ }
   }
   function best() { return save['best' + save.level]; }
+  // điểm cao nhất của lần chơi này (từng độ khó): giữ tới khi đóng trang, khác với kỷ lục lưu mãi
+  var session = [0, 0, 0];
+  try {
+    var old = JSON.parse(sessionStorage.getItem('chimbay3d_lan_nay') || '[]');
+    for (var si = 0; si < 3; si++) if (typeof old[si] === 'number') session[si] = old[si];
+  } catch (e) { /* bỏ qua */ }
+  function keepScore() {
+    if (score > session[save.level]) {
+      session[save.level] = score;
+      try { sessionStorage.setItem('chimbay3d_lan_nay', JSON.stringify(session)); } catch (e) { /* bỏ qua */ }
+    }
+    if (score > best()) { save['best' + save.level] = score; newBest = true; writeSave(); }
+  }
 
   // ---------- Trạng thái ----------
   // menu | ready (chờ bấm để bay) | play | dying (đang rơi) | over | pause
   var state = 'menu';
   var time = 0, stateTime = 0;
-  var dist, bird, pipes, parts, score, newBest, flash;
+  var dist, bird, pipes, parts, score = 0, newBest, flash;
   var sel = 0;                        // nút đang chọn
   var pointer = { x: -1, y: -1 };
   var bot = false;
@@ -75,6 +111,7 @@
   function setState(s) { state = s; stateTime = 0; sel = 0; }
 
   function reset() {
+    keepScore();                      // bỏ dở giữa chừng vẫn tính điểm
     dist = 0; score = 0; newBest = false; flash = 0;
     bird = { y: 5.2, v: 0, rot: 0, wing: 0, squash: 0 };
     pipes = []; parts = [];
@@ -122,7 +159,7 @@
       addPart(0, bird.y, Math.cos(a) * s, Math.sin(a) * s + 2, 0.22, 0.9,
         i % 3 ? [1, 0.8, 0.15] : [1, 1, 1]);
     }
-    if (score > best()) { save['best' + save.level] = score; newBest = true; writeSave(); }
+    keepScore();
     sweep(300, 70, 0.3, 'sawtooth', 0.16);
   }
 
@@ -308,10 +345,15 @@
 
   // ---------- Nút bấm ----------
   // mọi nút ở cột giữa (remote hư nút trái, con trỏ không quay lại bên trái được)
-  var BTN_PAUSE = { x: W / 2 - 74, y: 14, w: 64, h: 64 };
-  var BTN_MUSIC = { x: W / 2 + 10, y: 14, w: 64, h: 64 };
+  var BTN_PAUSE, BTN_MUSIC;
+  function placeIcons() {
+    BTN_PAUSE = { x: W / 2 - 74, y: 14 + TOP, w: 64, h: 64 };
+    BTN_MUSIC = { x: W / 2 + 10, y: 14 + TOP, w: 64, h: 64 };
+  }
+  // màn hình dọc: dời khối chữ và nút xuống; menu chừa chỗ phía trên cho con chim
+  function off() { return Math.round((H - 720) * (state === 'menu' ? (H > 1100 ? 0.55 : 1) : 0.5)); }
   function inRect(r, x, y) { return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h; }
-  function btn(label, y, h, act) { return { x: W / 2 - 200, y: y, w: 400, h: h, label: label, act: act }; }
+  function btn(label, y, h, act) { return { x: W / 2 - 200, y: y + off(), w: 400, h: h, label: label, act: act }; }
 
   function startGame() { reset(); setState('ready'); beep(880, 0.1, 'triangle'); }
   function toMenu() { reset(); setState('menu'); }
@@ -400,8 +442,6 @@
   }
   // Trình duyệt TV không gửi phím mũi tên cho trang mà dời con trỏ. Mỗi lần con trỏ bắt đầu nhích
   // (hoặc đổi hướng) là một lần bấm nút. Chỉ bật trên TV, để chuột máy tính không làm chim nhảy lung tung.
-  var IS_TV = /tizen|smart-?tv|web0s|webos|netcast|hbbtv|viera|bravia|android tv/i.test(navigator.userAgent) ||
-    location.search.indexOf('tv=1') >= 0;
   var lastMove = -1e9, lastDir = '';
   function arrowFromPointer(x0, y0) {
     var dx = pointer.x - x0, dy = pointer.y - y0, now = Date.now();
@@ -426,9 +466,12 @@
     locate(e); press();
   });
   document.addEventListener('touchstart', function (e) { e.preventDefault(); locate(e); press(); }, { passive: false });
+  // iPhone / iPad chỉ cho bật tiếng lúc nhấc ngón tay
+  document.addEventListener('touchend', function () { ensureAudio(); pointer.x = pointer.y = -1; });
 
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) {
+      keepScore();
       if (flying()) setState('pause');
       if (audio) audio.suspend();
       if (bgm && !bgm.paused) bgm.pause();
@@ -470,10 +513,15 @@
     var calm = Math.sin(time * 9) * 0.28 + 0.12;
     var beat = bird.wing > 0 ? Math.cos((1 - bird.wing) * 6.283) * 0.95 : calm;
     var k = Math.min(1, bird.wing * 4);
+    var menu = null;
+    if (state === 'menu' && tall) {                 // chỗ trống giữa nút nhạc và tên game
+      var y0 = TOP + 84, y1 = 100 + off();
+      menu = { x: 0, y: 1 - (y0 + y1) / H, w: 0.84, h: (y1 - y0) / H * 0.94 };
+    } else if (state === 'menu') menu = { left: 1 - 440 / W };      // bên trái cột nút
     scene.draw({
       time: time, dist: dist, bird: bird, pipes: state === 'menu' ? [] : pipes, parts: parts, mood: mood,
       wing: calm + (beat - calm) * k, fold: k * Math.max(0, Math.sin((1 - bird.wing) * 6.283 + 3.14)),
-      birdZ: state === 'menu' ? -2.9 : 0, menu: state === 'menu', dead: state === 'dying' || state === 'over',
+      birdZ: state === 'menu' ? -2.9 : 0, menu: menu, dead: state === 'dying' || state === 'over',
       camY: camY, shake: flash * 0.12
     });
   }
@@ -491,6 +539,8 @@
   function text(s, x, y, size, col, outline) {
     ctx.font = '900 ' + size + 'px "Segoe UI", Arial, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    var tw = ctx.measureText(s).width, room = W - 48;
+    if (tw > room) ctx.font = '900 ' + Math.floor(size * room / tw) + 'px "Segoe UI", Arial, sans-serif';
     if (outline) {
       ctx.lineJoin = 'round'; ctx.lineWidth = outline; ctx.strokeStyle = 'rgba(15,35,70,0.9)';
       ctx.strokeText(s, x, y);
@@ -532,23 +582,24 @@
     ctx.clearRect(0, 0, W, H);
     if (fl) { ctx.fillStyle = 'rgba(255,255,255,' + fl / 12 + ')'; ctx.fillRect(0, 0, W, H); }
 
+    var o = off(), lv = LEVELS[save.level].name, now = Math.max(session[save.level], score);
     if (state === 'menu') {
-      text('CHIM BAY 3D', W / 2, 152, 92, '#ffd23f', 16);
-      text('Kỷ lục (' + LEVELS[save.level].name + '): ' + best(), W / 2, 234, 36, '#ffffff', 8);
-      text('Bấm ▲ ▼ ◀ ▶ hoặc OK để bay lên, lọt qua các ống', W / 2, 620, 32, '#ffffff', 8);
-    } else if (state === 'ready') {
-      text(String(score), W / 2, 140, 96, '#ffffff', 14);
-      text('BẤM ▲ ▼ ◀ ▶ HOẶC OK ĐỂ BAY', W / 2, 590, 56, '#ffd23f', 12);
-    } else if (state === 'play' || state === 'dying') {
-      text(String(score), W / 2, 140, 96, '#ffffff', 14);
+      text('CHIM BAY 3D', W / 2, 152 + o, 92, '#ffd23f', 16);
+      text('Lần này: ' + now + '   •   Kỷ lục (' + lv + '): ' + best(), W / 2, 234 + o, 36, '#ffffff', 8);
+      text(IS_TOUCH ? 'Chạm màn hình để bay lên, lọt qua các ống' : 'Bấm ▲ ▼ ◀ ▶ hoặc OK để bay lên, lọt qua các ống', W / 2, 620 + o, 32, '#ffffff', 8);
+    } else if (flying() || state === 'dying') {
+      text(String(score), W / 2, 140 + TOP, 96, '#ffffff', 14);
+      text('Cao nhất lần này: ' + now, W / 2, 210 + TOP, 30, '#ffe38a', 7);
+      if (state === 'ready') text(IS_TOUCH ? 'CHẠM MÀN HÌNH ĐỂ BAY' : 'BẤM ▲ ▼ ◀ ▶ HOẶC OK ĐỂ BAY', W / 2, H - 130, 56, '#ffd23f', 12);
     } else if (state === 'pause') {
-      roundRect(W / 2 - 260, 170, 520, 410, 28, 'rgba(10,30,70,0.8)');
-      text('TẠM DỪNG', W / 2, 236, 58, '#ffd23f');
+      roundRect(W / 2 - 260, 170 + o, 520, 410, 28, 'rgba(10,30,70,0.8)');
+      text('TẠM DỪNG', W / 2, 236 + o, 58, '#ffd23f');
     } else if (state === 'over') {
-      roundRect(W / 2 - 300, 100, 600, 530, 28, 'rgba(10,30,70,0.82)');
-      text(newBest ? 'KỶ LỤC MỚI!' : 'THUA RỒI!', W / 2, 160, 60, newBest ? '#ffd23f' : '#ff8080');
-      text(String(score), W / 2, 275, 130, '#ffffff');
-      text('Kỷ lục (' + LEVELS[save.level].name + '): ' + best(), W / 2, 385, 36, '#ffd23f');
+      roundRect(W / 2 - 300, 100 + o, 600, 530, 28, 'rgba(10,30,70,0.82)');
+      text(newBest ? 'KỶ LỤC MỚI!' : 'THUA RỒI!', W / 2, 155 + o, 60, newBest ? '#ffd23f' : '#ff8080');
+      text(String(score), W / 2, 260 + o, 124, '#ffffff');
+      text('Cao nhất lần này: ' + now, W / 2, 358 + o, 36, '#ffffff');
+      text('Kỷ lục (' + lv + '): ' + best(), W / 2, 408 + o, 36, '#ffd23f');
     }
     buttons().forEach(function (b, i) {
       var on = i === sel;
@@ -565,16 +616,20 @@
   function no3D(err) {
     if (window.console) console.error(err);
     var net = /^image /.test(err.message);
-    ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#16392c'; ctx.fillRect(0, 0, W, H);
-    text(net ? 'Không tải được hình ảnh, hãy kiểm tra mạng' : 'Trình duyệt này chưa hỗ trợ đồ hoạ 3D (WebGL)', W / 2, 320, 42, '#ffffff');
-    text('Bấm OK để về danh sách game', W / 2, 400, 36, '#ffd23f');
+    banner = function () {
+      ctx.fillStyle = '#16392c'; ctx.fillRect(0, 0, W, H);
+      text(net ? 'Không tải được hình ảnh, hãy kiểm tra mạng' : 'Trình duyệt này chưa hỗ trợ đồ hoạ 3D (WebGL)', W / 2, H / 2 - 40, 42, '#ffffff');
+      text((IS_TOUCH ? 'Chạm' : 'Bấm OK') + ' để về danh sách game', W / 2, H / 2 + 40, 36, '#ffd23f');
+    };
+    banner();
     press = goList;
     failed = true;
   }
   function begin(err, s) {
     if (err) { no3D(err); return; }
     scene = s;
+    banner = null;
+    fitScreen();
     if (mq) scene.setQuality(+mq[1]); else pickQuality();
     if (location.search.indexOf('thu=') >= 0) {
       bot = location.search.indexOf('thu=bot') >= 0;
@@ -600,8 +655,11 @@
     drawHud();
     requestAnimationFrame(loop);
   }
-  ctx.fillStyle = '#16392c'; ctx.fillRect(0, 0, W, H);
-  text('Đang tải khu rừng...', W / 2, H / 2, 44, '#ffffff');
+  banner = function () {
+    ctx.fillStyle = '#16392c'; ctx.fillRect(0, 0, W, H);
+    text('Đang tải khu rừng...', W / 2, H / 2, 44, '#ffffff');
+  };
+  banner();
   try {
     if (!gl) throw new Error('no webgl');
     window.createScene(gl, glCanvas, begin);

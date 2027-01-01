@@ -12,6 +12,9 @@ body {
   -webkit-user-select: none;
   user-select: none;
   touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  position: fixed;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -20,7 +23,7 @@ body {
 #stage {
   position: relative;
   flex: none;
-  /* kích thước do game.js tính theo khung nhìn thật (giữ tỉ lệ 16:9) */
+  /* kích thước do game.js tính theo khung nhìn thật để phủ kín màn hình */
   width: 1280px;
   height: 720px;
 }
@@ -32,4 +35,12 @@ body {
   width: 100%;
   height: 100%;
   display: block;
+}
+
+/* đo phần màn hình bị tai thỏ che */
+#safe {
+  position: absolute;
+  width: 0;
+  height: 0;
+  height: env(safe-area-inset-top, 0px);
 }

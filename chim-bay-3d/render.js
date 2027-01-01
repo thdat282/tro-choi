@@ -19,7 +19,12 @@ window.createScene = function (gl, canvas, ready) {
     { w: 960, reflect: false, ahead: 5 },
     { w: 640, reflect: false, ahead: 4 }
   ];
-  var quality = 1;
+  var quality = 1, aspect = 16 / 9;
+  // giữ nguyên số điểm ảnh của từng mức, chỉ đổi hình dạng khung theo màn hình
+  function resize() {
+    var w = QUALITY[quality].w, k = Math.sqrt(aspect * 9 / 16);
+    canvas.width = Math.round(w * k); canvas.height = Math.round(w * k / aspect);
+  }
 
   // ---------- Toán ----------
   function mul(a, b) {
@@ -378,7 +383,7 @@ window.createScene = function (gl, canvas, ready) {
     gl.disable(gl.DEPTH_TEST);
     use('sky');
     gl.uniform3fv(cur.u.uRight, F.right); gl.uniform3fv(cur.u.uUp, F.up); gl.uniform3fv(cur.u.uFwd, F.fwd);
-    gl.uniform2f(cur.u.uTan, F.tan * 16 / 9, F.tan);
+    gl.uniform2f(cur.u.uTan, F.tan * aspect, F.tan);
     draw(quad);
     gl.enable(gl.DEPTH_TEST);
   }
@@ -399,7 +404,18 @@ window.createScene = function (gl, canvas, ready) {
     gl.uniform3f(cur.u.uTint, t, t, t);
     if (g.menu) {
       gl.uniform1f(cur.u.uWing, 0); gl.uniform1f(cur.u.uFold, 0);
-      draw(sideMesh, mul(mat(0, b.y, g.birdZ, 1, 1, 1), rotX(Math.sin(F.time * 2.2 + 1) * 0.05)));
+// menu.left: mép phải (0..1 nửa màn hình) của khoảng trống bên trái; không có thì đặt giữa ô x, y, w, h
+      var D = -F.eye0[0], hw = F.tan * aspect * D, m = g.menu, y = b.y, z, sc;
+      if (m.left !== undefined) {
+        var inner = (1 - m.left) * hw;
+        sc = Math.min(1, (hw - inner) * 0.94 / 2.5);
+        z = Math.max(-2.9, -(inner + hw) / 2);
+      } else {
+        sc = Math.min(1.25, m.w * 2 * hw / 2.5, m.h * 2 * F.tan * D / 1.67);
+        z = m.x * hw;
+        y = F.eye0[1] + D * (F.fwd[1] + F.up[1] * m.y * F.tan) / (F.fwd[0] + F.up[0] * m.y * F.tan) + (b.y - 5.2) * 0.4;
+      }
+      draw(sideMesh, mul(mat(0, y, z, 1, sc, sc), rotX(Math.sin(F.time * 2.2 + 1) * 0.05)));
       return;
     }
     gl.uniform1f(cur.u.uWing, g.wing); gl.uniform1f(cur.u.uFold, g.fold);
@@ -424,9 +440,10 @@ window.createScene = function (gl, canvas, ready) {
   var api = {
     levels: QUALITY.length,
     quality: function () { return quality; },
+    setAspect: function (a) { if (a !== aspect) { aspect = a; resize(); } },
     setQuality: function (n) {
       quality = Math.max(0, Math.min(QUALITY.length - 1, n));
-      canvas.width = QUALITY[quality].w; canvas.height = QUALITY[quality].w * 9 / 16;
+      resize();
       if (aniso) [2, 4].forEach(function (t) {
         gl.activeTexture(gl.TEXTURE0 + t);
         gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, quality < 2 ? 4 : 1);
@@ -441,9 +458,9 @@ window.createScene = function (gl, canvas, ready) {
       // máy quay sau lưng, cao hơn chim một chút
       var eye = [-4.9, g.camY + 1.75 + Math.cos(g.time * 77) * g.shake, Math.sin(g.time * 90) * g.shake];
       var fwd = norm([9, g.camY * 0.9 + 0.6 - eye[1], 0]), right = norm(cross(fwd, [0, 1, 0])), up = cross(right, fwd);
-      F.eye = eye; F.fwd = fwd; F.right = right; F.up = up; F.tan = Math.tan(0.5);
+      F.eye = F.eye0 = eye; F.fwd = fwd; F.right = right; F.up = up; F.tan = Math.max(Math.tan(0.5), 0.42 / aspect);   // màn hình dọc: mở rộng góc nhìn để thấy trọn đôi cánh
       var n = 0.25, f = 160, k = 1 / F.tan;
-      var proj = new Float32Array([k * 9 / 16, 0, 0, 0, 0, k, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]);
+      var proj = new Float32Array([k / aspect, 0, 0, 0, 0, k, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]);
       function d(a) { return -(a[0] * eye[0] + a[1] * eye[1] + a[2] * eye[2]); }
       var vp = mul(proj, new Float32Array([right[0], up[0], -fwd[0], 0, right[1], up[1], -fwd[1], 0, right[2], up[2], -fwd[2], 0, d(right), d(up), -d(fwd), 1]));
 

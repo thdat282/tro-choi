@@ -33,6 +33,17 @@
   .name { font-size: 4.6vh; font-weight: bold; }
   .desc { font-size: 2.6vh; margin-top: 0.5vh; opacity: 0.9; }
   .hint { margin-top: 2.5vh; font-size: 2.8vh; text-shadow: 0 0.3vh 0 rgba(0,0,0,0.3); }
+  /* điện thoại, iPad cầm dọc: tính cỡ theo bề ngang để không tràn màn hình */
+  @media (max-aspect-ratio: 1/1) {
+    h1 { margin-bottom: 4vw; font-size: 8vw; }
+    .list { gap: 3.5vw; width: 88vw; min-width: 0; }
+    a.card { gap: 3.5vw; padding: 2.4vw 3.5vw; border-radius: 4vw; border-width: 0.7vw; box-sizing: border-box; }
+    a.card:hover, a.card.sel, a.card:focus { transform: scale(1.03); }
+    .icon { width: 14vw; height: 14vw; border-radius: 3vw; font-size: 7vw; }
+    .name { font-size: 5.6vw; }
+    .desc { font-size: 3.4vw; }
+    .hint { display: none; }
+  }
 </style>
 </head>
 <body>
