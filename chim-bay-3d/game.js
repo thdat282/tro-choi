@@ -340,11 +340,11 @@
     return [];
   }
   // vừa thua xong còn đang bấm liên tục: bỏ qua các lần bấm trong chốc lát
-  function locked() { return state === 'dying' || (state === 'over' && stateTime < 0.6); }
+  function locked() { return !scene || state === 'dying' || (state === 'over' && stateTime < 0.6); }
   function flying() { return state === 'play' || state === 'ready'; }
 
   // ---------- Điều khiển ----------
-  var heldKeys = {}, sawKeyup = false;
+  var heldKeys = {}, sawKeyup = false, failed = false;
   document.addEventListener('keydown', function (e) {
     var k = e.keyCode;
     // giữ nút không được tính là bấm nhiều lần (TV không gửi keyup thì chỉ dựa vào e.repeat)
@@ -356,6 +356,7 @@
     var back = k === KEY.ESC || k === KEY.BACKSPACE || k === KEY.BACK_TV;
     if (k === KEY.MUSIC) { if (!rep) toggleMusic(); return; }
 
+    if (!scene) { if (!rep && (back || failed)) goList(); return; }     // đang tải hoặc không có 3D
     if (flying()) {
       if (rep) return;
       if (back) setState('pause');
@@ -471,8 +472,8 @@
     var k = Math.min(1, bird.wing * 4);
     scene.draw({
       time: time, dist: dist, bird: bird, pipes: state === 'menu' ? [] : pipes, parts: parts, mood: mood,
-      wing: calm + (beat - calm) * k, wingLag: k * Math.sin((1 - bird.wing) * 6.283) * 0.22,
-      birdZ: state === 'menu' ? -2.9 : 0, yaw: state === 'menu' ? 0.55 : 0,
+      wing: calm + (beat - calm) * k, fold: k * Math.max(0, Math.sin((1 - bird.wing) * 6.283 + 3.14)),
+      birdZ: state === 'menu' ? -2.9 : 0, menu: state === 'menu', dead: state === 'dying' || state === 'over',
       camY: camY, shake: flash * 0.12
     });
   }
@@ -560,24 +561,28 @@
 
   // ---------- Vòng lặp ----------
   reset();
-  try {
-    if (!gl) throw new Error('no webgl');
-    scene = window.createScene(gl, glCanvas);
-    var mq = /q=(\d)/.exec(location.search);       // chạy thử: &q=0..4 cố định mức đồ hoạ
-    if (mq) scene.setQuality(+mq[1]); else pickQuality();
-  } catch (err) {
+  var mq = /q=(\d)/.exec(location.search);         // chạy thử: &q=0..4 cố định mức đồ hoạ
+  function no3D(err) {
     if (window.console) console.error(err);
-    ctx.fillStyle = '#2a7fc0'; ctx.fillRect(0, 0, W, H);
-    text('Trình duyệt này chưa hỗ trợ đồ hoạ 3D (WebGL)', W / 2, 320, 42, '#ffffff');
+    var net = /^image /.test(err.message);
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#16392c'; ctx.fillRect(0, 0, W, H);
+    text(net ? 'Không tải được hình ảnh, hãy kiểm tra mạng' : 'Trình duyệt này chưa hỗ trợ đồ hoạ 3D (WebGL)', W / 2, 320, 42, '#ffffff');
     text('Bấm OK để về danh sách game', W / 2, 400, 36, '#ffd23f');
-    flap = nextLevel = startGame = goList;
     press = goList;
-    return;
+    failed = true;
   }
-  if (location.search.indexOf('thu=') >= 0) {
-    bot = location.search.indexOf('thu=bot') >= 0;
-    setState('ready');
-    if (bot) flap();
+  function begin(err, s) {
+    if (err) { no3D(err); return; }
+    scene = s;
+    if (mq) scene.setQuality(+mq[1]); else pickQuality();
+    if (location.search.indexOf('thu=') >= 0) {
+      bot = location.search.indexOf('thu=bot') >= 0;
+      setState('ready');
+      if (bot) flap();
+    }
+    hudKey = '';
+    requestAnimationFrame(loop);
   }
   var last = 0, slow = 0;
   function loop(now) {
@@ -595,5 +600,10 @@
     drawHud();
     requestAnimationFrame(loop);
   }
-  requestAnimationFrame(loop);
+  ctx.fillStyle = '#16392c'; ctx.fillRect(0, 0, W, H);
+  text('Đang tải khu rừng...', W / 2, H / 2, 44, '#ffffff');
+  try {
+    if (!gl) throw new Error('no webgl');
+    window.createScene(gl, glCanvas, begin);
+  } catch (err) { no3D(err); }
 })();
